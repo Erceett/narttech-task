@@ -22,6 +22,7 @@ from django.utils import timezone
 from core.db import translate_integrity_errors, unique_field_constraint_name, violated_constraint
 from core.exceptions import BusinessConflict
 from flights.models import Flight
+from reservations.emails import send_reservation_confirmation
 from reservations.models import RESERVATION_CODE_LENGTH, Reservation
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,9 @@ def create_reservation(*, flight: Flight, passenger_name: str, passenger_email: 
         reservation = _insert_with_unique_code(
             flight=flight, passenger_name=passenger_name, passenger_email=passenger_email
         )
+        # Sent only after a successful commit: a rolled-back booking never gets an
+        # email, and the flight lock is not held while talking to the mail server.
+        transaction.on_commit(lambda: send_reservation_confirmation(reservation.pk))
     logger.info(
         "Reservation %s created on flight %s", reservation.reservation_code, flight.flight_number
     )
