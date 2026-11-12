@@ -160,7 +160,11 @@ def delete_flight(flight: Flight) -> None:
 # --- Locking -----------------------------------------------------------------
 
 
-MAX_LOCK_ATTEMPTS = 3
+MAX_LOCK_ATTEMPTS = 5
+
+
+class _StaleAirplaneRead(Exception):
+    """The flight moved to another airplane between our unlocked read and the locks."""
 
 
 def _lock_flight_and_airplanes(
@@ -171,20 +175,31 @@ def _lock_flight_and_airplanes(
     then the flight, following the global Airplane -> Flight order.
 
     The airplanes are locked lowest id first, so two updates moving flights
-    between the same airplanes in opposite directions cannot deadlock. The
-    current airplane id is read without a lock first; if the flight was moved
-    to another airplane before we got the locks, we start over.
+    between the same airplanes in opposite directions cannot deadlock.
+
+    The current airplane id has to be read without a lock first. If the flight
+    was moved to an airplane we did not lock in the meantime, the attempt is
+    rolled back to its savepoint, which in PostgreSQL also releases the row
+    locks taken inside it. Retrying while still holding the flight lock would
+    take an airplane lock after a flight lock, i.e. the reverse order, which
+    deadlocks against update_airplane (found by a concurrency stress test).
     """
     for _ in range(MAX_LOCK_ATTEMPTS):
-        current_id = Flight.objects.values_list("airplane_id", flat=True).get(pk=flight_id)
-        ids = {current_id, new_airplane.pk if new_airplane else current_id}
-        airplanes = {
-            a.pk: a for a in Airplane.objects.select_for_update().filter(pk__in=ids).order_by("pk")
-        }
-        flight = Flight.objects.select_for_update().get(pk=flight_id)
-        if flight.airplane_id == current_id:
-            return flight, airplanes
-    raise BusinessConflict("The flight was modified by another request. Please retry.")
+        try:
+            with transaction.atomic():  # savepoint: rolled back (locks freed) on retry
+                current_id = Flight.objects.values_list("airplane_id", flat=True).get(pk=flight_id)
+                ids = {current_id, new_airplane.pk if new_airplane else current_id}
+                airplanes = {
+                    a.pk: a
+                    for a in Airplane.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+                }
+                flight = Flight.objects.select_for_update().get(pk=flight_id)
+                if flight.airplane_id not in airplanes:
+                    raise _StaleAirplaneRead
+                return flight, airplanes
+        except _StaleAirplaneRead:
+            continue
+    raise BusinessConflict("The flight is being modified by other requests. Please retry.")
 
 
 # --- Rules -------------------------------------------------------------------

@@ -25,8 +25,12 @@ class StrictDateTimeField(serializers.DateTimeField):
 
     def to_internal_value(self, value):
         if isinstance(value, str):
-            parsed = parse_datetime(value.strip())
-            # Invalid formats (parsed is None) are reported by the parent class.
+            try:
+                parsed = parse_datetime(value.strip())
+            except ValueError:
+                # Well-formed but impossible dates such as 2027-02-30 raise here.
+                self.fail("invalid", format="YYYY-MM-DDThh:mm[:ss[.uuuuuu]][+HH:MM|-HH:MM|Z]")
+            # Unrecognised formats (parsed is None) are reported by the parent class.
             if parsed is not None and timezone.is_naive(parsed):
                 self.fail("naive")
         elif isinstance(value, datetime) and timezone.is_naive(value):

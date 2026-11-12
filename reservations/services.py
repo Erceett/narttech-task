@@ -79,6 +79,18 @@ def update_reservation(reservation: Reservation, data: dict) -> Reservation:
     flight = Flight.objects.select_for_update().get(pk=reservation.flight_id)
     reservation = Reservation.objects.select_for_update().get(pk=reservation.pk)
 
+    changed = {field for field, value in data.items() if getattr(reservation, field) != value}
+    if not changed:
+        return reservation
+
+    # A departed flight is history: its reservations (and therefore its
+    # booked_seats and the route report) must not change any more.
+    if flight.departure_time <= timezone.now():
+        raise BusinessConflict(
+            f"Flight {flight.flight_number} has already departed; its reservations "
+            "can no longer be modified."
+        )
+
     if data.get("status") is True and not reservation.status:
         raise BusinessConflict(
             f"Reservation {reservation.reservation_code} is cancelled and cannot be "
