@@ -1,4 +1,10 @@
 import unicodedata
+from datetime import UTC, datetime
+
+
+def format_utc(value: datetime) -> str:
+    """Human-readable UTC timestamp for error messages and emails."""
+    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def collapse_whitespace(value: str) -> str:

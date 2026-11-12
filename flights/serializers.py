@@ -19,6 +19,8 @@ FLIGHT_FIELDS = [
     "departure_time",
     "arrival_time",
     "airplane",
+    "seat_capacity",
+    "booked_seats",
     "created_at",
     "updated_at",
 ]

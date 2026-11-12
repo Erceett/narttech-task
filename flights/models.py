@@ -22,6 +22,14 @@ class Flight(TimeStampedModel):
     departure_time = models.DateTimeField()
     arrival_time = models.DateTimeField()
     airplane = models.ForeignKey(Airplane, on_delete=models.PROTECT, related_name="flights")
+    # Denormalized on purpose (see README):
+    # - seat_capacity is a snapshot of the airplane's capacity for this flight, so
+    #   past flights keep their real seat count even if the airplane changes later.
+    # - booked_seats counts the active reservations. Together they let the
+    #   database itself guarantee that a flight is never overbooked.
+    # Both are maintained only by the service layer, inside transactions.
+    seat_capacity = models.PositiveSmallIntegerField()
+    booked_seats = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         ordering = ["departure_time", "id"]
@@ -41,6 +49,16 @@ class Flight(TimeStampedModel):
             models.CheckConstraint(
                 condition=~Q(departure=F("destination")),
                 name="flight_departure_not_destination",
+            ),
+            models.CheckConstraint(
+                condition=Q(seat_capacity__gte=1),
+                name="flight_seat_capacity_positive",
+            ),
+            # Occupancy guaranteed at the database level: no code path can
+            # leave more active reservations than seats.
+            models.CheckConstraint(
+                condition=Q(booked_seats__lte=F("seat_capacity")),
+                name="flight_booked_within_capacity",
             ),
             # The same airplane cannot have two flights whose
             # [departure_time, arrival_time + 1h) intervals overlap.

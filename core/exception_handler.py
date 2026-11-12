@@ -1,5 +1,6 @@
 import logging
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 from rest_framework import status
@@ -29,6 +30,11 @@ def custom_exception_handler(exc, context):
             {"detail": "This record cannot be deleted because other records depend on it."},
             status=status.HTTP_409_CONFLICT,
         )
+
+    # A row disappeared between the request being validated and the service
+    # loading it again (e.g. deleted by a concurrent request).
+    if isinstance(exc, ObjectDoesNotExist):
+        return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
     if isinstance(exc, IntegrityError):
         logger.warning("Unhandled IntegrityError in %s: %s", context.get("view"), exc)
