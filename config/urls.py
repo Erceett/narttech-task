@@ -4,6 +4,9 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 api_v1_patterns = [
     path("", include("core.urls")),
+    path("", include("airplanes.urls")),
+    path("", include("flights.urls")),
+    path("", include("reservations.urls")),
 ]
 
 urlpatterns = [
