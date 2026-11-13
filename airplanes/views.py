@@ -68,9 +68,11 @@ class AirplaneViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
         services.delete_airplane(self.get_object())
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @extend_schema(summary="List flights assigned to an airplane", responses=FlightListSerializer)
+    @extend_schema(
+        summary="List flights assigned to an airplane",
+        responses=FlightListSerializer(many=True),
+    )
     @action(detail=True, methods=["get"], serializer_class=FlightListSerializer)
     def flights(self, request, pk=None):
         airplane = self.get_object()
-        page = self.paginate_queryset(airplane.flights.all())
-        return self.get_paginated_response(FlightListSerializer(page, many=True).data)
+        return Response(FlightListSerializer(airplane.flights.all(), many=True).data)

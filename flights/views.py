@@ -106,7 +106,7 @@ class FlightViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
                 description="true = active only, false = cancelled only. Omit for all.",
             )
         ],
-        responses=ReservationSerializer,
+        responses=ReservationSerializer(many=True),
     )
     @action(
         detail=True,
@@ -121,5 +121,4 @@ class FlightViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
         )
         if not status_filter.is_valid():
             raise ValidationError(status_filter.errors)
-        page = self.paginate_queryset(status_filter.qs)
-        return self.get_paginated_response(ReservationSerializer(page, many=True).data)
+        return Response(ReservationSerializer(status_filter.qs, many=True).data)
