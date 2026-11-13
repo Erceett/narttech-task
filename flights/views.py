@@ -10,6 +10,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
+from core.pagination import list_response
 from flights import services
 from flights.filters import FlightFilter
 from flights.models import Flight
@@ -121,4 +122,4 @@ class FlightViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
         )
         if not status_filter.is_valid():
             raise ValidationError(status_filter.errors)
-        return Response(ReservationSerializer(status_filter.qs, many=True).data)
+        return list_response(self, status_filter.qs, ReservationSerializer)

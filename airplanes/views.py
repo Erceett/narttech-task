@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from airplanes import services
 from airplanes.models import Airplane
 from airplanes.serializers import AirplaneSerializer, AirplaneWriteSerializer
+from core.pagination import list_response
 from flights.serializers import FlightListSerializer
 
 
@@ -75,4 +76,4 @@ class AirplaneViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
     @action(detail=True, methods=["get"], serializer_class=FlightListSerializer)
     def flights(self, request, pk=None):
         airplane = self.get_object()
-        return Response(FlightListSerializer(airplane.flights.all(), many=True).data)
+        return list_response(self, airplane.flights.all(), FlightListSerializer)
