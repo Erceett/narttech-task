@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "airplanes",
     "flights",
     "reservations",
+    "reports",
 ]
 
 MIDDLEWARE = [
@@ -186,7 +187,7 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         **{
             app: {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False}
-            for app in ("core", "airplanes", "flights", "reservations")
+            for app in ("core", "airplanes", "flights", "reservations", "reports")
         },
     },
 }
