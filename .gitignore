@@ -21,3 +21,6 @@ Thumbs.db
 # Task documents (not part of the codebase)
 *.pdf
 gorev_tr.html
+
+# Local working notes (not part of the project)
+_notes/
