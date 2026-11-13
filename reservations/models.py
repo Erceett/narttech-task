@@ -27,6 +27,9 @@ class Reservation(TimeStampedModel):
                 condition=Q(status=True),
                 name="reservation_active_flight_idx",
             ),
+            # Matches Meta.ordering: the paged /reservations/ list reads the
+            # first rows from the index instead of sorting the whole table.
+            models.Index(fields=["-created_at", "-id"], name="reservation_created_idx"),
         ]
         constraints = [
             # A passenger (same name + email) can hold only one active

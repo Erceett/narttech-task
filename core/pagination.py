@@ -23,8 +23,8 @@ class OptionalPageNumberPagination(PageNumberPagination):
     page_size = 20
     max_page_size = 100  # larger requested sizes are capped, as DRF does by default
     page_query_description = (
-        "Page number (1-based). Optional: when neither page nor page_size is given, "
-        "the full list is returned as a plain array."
+        'Page number (1-based, or "last"). Optional: when neither page nor page_size '
+        "is given, the full list is returned as a plain array."
     )
     page_size_query_description = (
         f"Results per page (default {page_size}, max {max_page_size}). Optional; "
@@ -35,15 +35,17 @@ class OptionalPageNumberPagination(PageNumberPagination):
         params = request.query_params
         if self.page_query_param not in params and self.page_size_query_param not in params:
             return None  # opt-in: no parameters -> full list, plain array
-        self._validate_positive_int(params, self.page_query_param)
+        if params.get(self.page_query_param) not in self.last_page_strings:  # ?page=last
+            self._validate_positive_int(params, self.page_query_param)
         self._validate_positive_int(params, self.page_size_query_param)
         # Out-of-range pages (e.g. ?page=999) raise NotFound -> 404, as in DRF.
         return super().paginate_queryset(queryset, request, view)
 
     @staticmethod
     def _validate_positive_int(params, name):
-        # DRF silently falls back to defaults on bad values; the API rejects
-        # invalid query parameters with 400 instead (same as its filters).
+        # DRF silently falls back to the default size on a bad page_size and
+        # answers a malformed page with 404 "Invalid page."; the API rejects
+        # malformed query parameters with 400 instead (same as its filters).
         if name not in params:
             return
         value = params[name]
