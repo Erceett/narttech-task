@@ -99,7 +99,6 @@ python manage.py runserver
 
 | URL | Purpose |
 |---|---|
-| `http://127.0.0.1:8000/api/v1/` | API root (all endpoints below are under this prefix) |
 | `http://127.0.0.1:8000/api/docs/` | Swagger UI: interactive documentation, try requests in the browser |
 | `http://127.0.0.1:8000/api/schema/` | OpenAPI 3 schema |
 | `http://127.0.0.1:8000/api/v1/health/` | Health check (`{"status": "ok"}`, or 503 when the database is down) |
@@ -108,7 +107,8 @@ python manage.py runserver
 
 ## 3. API reference
 
-All endpoints accept and return JSON. Base URL: `http://127.0.0.1:8000/api/v1`.
+All endpoints accept and return JSON. Base URL: `http://127.0.0.1:8000/api/v1` (a prefix, not a
+page: start from Swagger at `/api/docs/` for an overview).
 
 ### Airplanes
 

@@ -11,10 +11,21 @@ from flights.serializers import FlightListSerializer
 
 
 @extend_schema_view(
-    list=extend_schema(summary="List airplanes"),
-    retrieve=extend_schema(summary="Get an airplane"),
+    list=extend_schema(
+        summary="List airplanes",
+        description=(
+            "Returns all airplanes as a JSON array. Add `?page=` and/or `?page_size=` for a "
+            "paginated response."
+        ),
+    ),
+    retrieve=extend_schema(summary="Get an airplane", description="Returns one airplane by id."),
     create=extend_schema(
         summary="Add an airplane",
+        description=(
+            "Adds an airplane. `tail_number` is unique and upper-cased (format like `TC-NRT`); "
+            "`capacity` 1-1000; `production_year` 1950 to the current year; `status` is optional "
+            "(default `true` = active)."
+        ),
         request=AirplaneWriteSerializer,
         responses={
             201: AirplaneSerializer,
@@ -24,6 +35,11 @@ from flights.serializers import FlightListSerializer
     ),
     partial_update=extend_schema(
         summary="Partially update an airplane",
+        description=(
+            "Updates only the fields sent. A capacity change applies to upcoming flights; it is "
+            "rejected if an upcoming flight already has more active reservations. An airplane "
+            "with upcoming flights cannot be deactivated."
+        ),
         request=AirplaneWriteSerializer,
         responses={
             200: AirplaneSerializer,
@@ -36,6 +52,10 @@ from flights.serializers import FlightListSerializer
     ),
     destroy=extend_schema(
         summary="Delete an airplane",
+        description=(
+            "Deletes an airplane that has no flights. An airplane with flights cannot be deleted; "
+            "deactivate it with `status: false` instead."
+        ),
         responses={
             204: None,
             409: OpenApiResponse(description="Airplane has flights; deactivate it instead"),
@@ -43,10 +63,8 @@ from flights.serializers import FlightListSerializer
     ),
 )
 class AirplaneViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
-    """
-    HTTP layer only: validates input with the write serializer, delegates the
-    work to airplanes.services and renders the result. PUT is not offered.
-    """
+    # HTTP layer only: validates input with the write serializer, delegates the
+    # work to airplanes.services and renders the result. PUT is not offered.
 
     queryset = Airplane.objects.all()
     serializer_class = AirplaneSerializer
@@ -71,6 +89,9 @@ class AirplaneViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
 
     @extend_schema(
         summary="List flights assigned to an airplane",
+        description=(
+            "Returns every flight assigned to the airplane. Supports `?page=` / `?page_size=`."
+        ),
         responses=FlightListSerializer(many=True),
     )
     @action(detail=True, methods=["get"], serializer_class=FlightListSerializer)

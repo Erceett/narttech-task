@@ -29,10 +29,26 @@ CONFLICT_DESCRIPTION = (
 
 
 @extend_schema_view(
-    list=extend_schema(summary="List flights (filterable)"),
-    retrieve=extend_schema(summary="Get a flight (with airplane summary)"),
+    list=extend_schema(
+        summary="List flights (filterable)",
+        description=(
+            "Returns all flights. Optional filters: `departure` and `destination` (case- and "
+            "accent-insensitive, partial match), `departure_date` and `arrival_date` "
+            "(`YYYY-MM-DD`, UTC day). Filters can be combined. Supports `?page=` / `?page_size=`."
+        ),
+    ),
+    retrieve=extend_schema(
+        summary="Get a flight (with airplane summary)",
+        description="Returns one flight with a summary of its airplane.",
+    ),
     create=extend_schema(
         summary="Add a flight",
+        description=(
+            "Schedules a flight. Datetimes must include a time zone (`Z` or `+03:00`) and are "
+            "returned in UTC. The departure must be in the future, the flight can last at most 24 "
+            "hours, and the airplane must be active and have at least 1 hour between this flight "
+            "and its other flights."
+        ),
         request=FlightWriteSerializer,
         responses={
             201: FlightDetailSerializer,
@@ -42,6 +58,10 @@ CONFLICT_DESCRIPTION = (
     ),
     partial_update=extend_schema(
         summary="Partially update a flight",
+        description=(
+            "Updates only the fields sent. Changing the times or the airplane re-runs the "
+            "schedule and capacity checks. A flight that has already departed cannot be modified."
+        ),
         request=FlightWriteSerializer,
         responses={
             200: FlightDetailSerializer,
@@ -51,6 +71,10 @@ CONFLICT_DESCRIPTION = (
     ),
     destroy=extend_schema(
         summary="Delete a flight",
+        description=(
+            "Deletes a flight without active reservations; its cancelled reservations are deleted "
+            "with it. A flight that has already departed cannot be deleted."
+        ),
         responses={
             204: None,
             409: OpenApiResponse(
@@ -60,10 +84,8 @@ CONFLICT_DESCRIPTION = (
     ),
 )
 class FlightViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
-    """
-    HTTP layer only: validates input with the write serializer, delegates the
-    work to flights.services and renders the result. PUT is not offered.
-    """
+    # HTTP layer only: validates input with the write serializer, delegates the
+    # work to flights.services and renders the result. PUT is not offered.
 
     queryset = Flight.objects.all()
     filterset_class = FlightFilter
@@ -100,6 +122,10 @@ class FlightViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.G
 
     @extend_schema(
         summary="List reservations of a flight",
+        description=(
+            "Returns the flight's reservations, active and cancelled. "
+            "Supports `?page=` / `?page_size=`."
+        ),
         parameters=[
             OpenApiParameter(
                 "status",

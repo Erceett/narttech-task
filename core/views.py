@@ -10,13 +10,18 @@ logger = logging.getLogger(__name__)
 
 
 class HealthCheckView(APIView):
-    """Liveness check that also verifies the database connection."""
+    # Liveness check that also verifies the database connection.
 
     @extend_schema(
+        summary="Health check",
+        description=(
+            'Returns `{"status": "ok"}` when the API and its database respond, '
+            "or 503 when the database is unreachable."
+        ),
         responses={
             200: inline_serializer("HealthCheck", {"status": serializers.CharField()}),
             503: inline_serializer("HealthCheckFailed", {"status": serializers.CharField()}),
-        }
+        },
     )
     def get(self, request):
         try:

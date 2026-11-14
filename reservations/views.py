@@ -12,8 +12,16 @@ from reservations.serializers import (
 
 
 @extend_schema_view(
-    list=extend_schema(summary="List reservations"),
-    retrieve=extend_schema(summary="Get a reservation"),
+    list=extend_schema(
+        summary="List reservations",
+        description=(
+            "Returns all reservations as a JSON array. With large data sets use `?page=` / "
+            "`?page_size=`."
+        ),
+    ),
+    retrieve=extend_schema(
+        summary="Get a reservation", description="Returns one reservation by id."
+    ),
     create=extend_schema(
         summary="Create a reservation",
         description=(
@@ -32,6 +40,12 @@ from reservations.serializers import (
     ),
     partial_update=extend_schema(
         summary="Update passenger details or cancel (status=false)",
+        description=(
+            "Corrects the passenger name or email, or cancels the reservation with "
+            '`{"status": false}`. Cancellation is permanent. `flight` and `reservation_code` '
+            "cannot be changed. Reservations of a departed flight cannot be modified. "
+            "Reservations are never deleted (DELETE returns 405)."
+        ),
         request=ReservationUpdateSerializer,
         responses={
             200: ReservationSerializer,
@@ -44,10 +58,8 @@ from reservations.serializers import (
     ),
 )
 class ReservationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
-    """
-    HTTP layer only. Reservations are never deleted: they are cancelled with
-    PATCH {"status": false}, so DELETE (and PUT) return 405.
-    """
+    # HTTP layer only. Reservations are never deleted: they are cancelled with
+    # PATCH {"status": false}, so DELETE (and PUT) return 405.
 
     queryset = Reservation.objects.all()
     serializer_class = ReservationSerializer
