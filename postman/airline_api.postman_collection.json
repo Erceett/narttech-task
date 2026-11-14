@@ -1,0 +1,2906 @@
+{
+  "info": {
+    "_postman_id": "6f1c2e4a-8b3d-4c5e-9a7f-1d2e3f4a5b6c",
+    "name": "Airline Management System API",
+    "description": "Every endpoint of the task with example requests, filter and pagination examples and error scenarios.\n\n**Usage:** start the server (`python manage.py runserver`), import this file and use *Run collection* to execute all requests in order; each request checks its expected status code. Requests can also be sent one by one, top to bottom: later requests use ids saved by earlier ones.\n\n`base_url` defaults to `http://127.0.0.1:8000/api/v1`. Test data (tail and flight numbers, future dates) is generated per run, and the Cleanup folder deletes it at the end.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Run-scoped test data. Re-created when the \"Health check\" request runs (first",
+          "// request of the collection) or when it does not exist yet, so the collection",
+          "// can be run any number of times without \"already exists\" errors, and its",
+          "// dates always lie in the future (flights cannot be scheduled in the past).",
+          "const cv = pm.collectionVariables;",
+          "if (pm.info.requestName === \"Health check\" || !cv.get(\"tail_main\")) {",
+          "    const chars = \"ABCDEFGHJKLMNPQRSTUVWXYZ0123456789\";",
+          "    const rnd = (n) => Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join(\"\");",
+          "    cv.set(\"tail_main\", \"PM-\" + rnd(5));",
+          "    cv.set(\"tail_spare\", \"PX-\" + rnd(5));",
+          "    cv.set(\"tail_small\", \"PS-\" + rnd(5));",
+          "    const n = 1000 + Math.floor(Math.random() * 8999);",
+          "    cv.set(\"fn_main\", \"PM\" + n);",
+          "    cv.set(\"fn_spare\", \"PM\" + n + \"A\");",
+          "    cv.set(\"fn_gap\", \"PM\" + n + \"B\");",
+          "    cv.set(\"fn_small\", \"PM\" + n + \"C\");",
+          "    cv.set(\"fn_conflict\", \"PM\" + n + \"D\");",
+          "    const d = new Date();",
+          "    d.setUTCDate(d.getUTCDate() + 30);",
+          "    const day = d.toISOString().slice(0, 10);",
+          "    d.setUTCDate(d.getUTCDate() + 1);",
+          "    const nextDay = d.toISOString().slice(0, 10);",
+          "    cv.set(\"flight_date\", day);",
+          "    cv.set(\"dep_main\", day + \"T08:00:00Z\");",
+          "    cv.set(\"arr_main\", day + \"T11:00:00Z\");",
+          "    cv.set(\"arr_main_patched\", day + \"T11:30:00Z\");",
+          "    cv.set(\"dep_conflict\", day + \"T12:00:00Z\");   // 30 min after the main flight lands",
+          "    cv.set(\"arr_conflict\", day + \"T14:00:00Z\");",
+          "    cv.set(\"dep_gap\", day + \"T12:30:00Z\");        // exactly 1 hour after it lands",
+          "    cv.set(\"arr_gap\", day + \"T14:30:00Z\");",
+          "    cv.set(\"dep_spare\", nextDay + \"T08:00:00Z\");",
+          "    cv.set(\"arr_spare\", nextDay + \"T10:00:00Z\");",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000/api/v1"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health",
+      "description": "Service and database availability.",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health",
+                ""
+              ]
+            },
+            "description": "Checks that the API and the database respond. **Expected: 200** `{\"status\": \"ok\"}`.\n\nRunning this request also generates fresh test data for this run (unique tail and flight numbers, flight dates 30 days ahead). Run the collection from the top."
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Airplanes",
+      "description": "Airplane API: list, detail, flights of an airplane, create, partial update, delete.",
+      "item": [
+        {
+          "name": "Create airplane",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"airplane_id\", pm.response.json().id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/airplanes/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                ""
+              ]
+            },
+            "description": "Adds an airplane. `tail_number` is normalized to upper case and must look like `TC-NRT`; `capacity` 1-1000; `production_year` >= 1950; `status` is optional (default `true`).\n\n**Expected: 201**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tail_number\": \"{{tail_main}}\",\n  \"model\": \"Airbus A320\",\n  \"capacity\": 180,\n  \"production_year\": 2018\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List airplanes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/airplanes/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                ""
+              ]
+            },
+            "description": "All airplanes as a plain JSON array. Add `?page=`/`?page_size=` for a paginated response (see the Pagination folder).\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Get airplane",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Tail number is upper case\", () => pm.expect(pm.response.json().tail_number).to.eql(pm.collectionVariables.get(\"tail_main\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/airplanes/{{airplane_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                "{{airplane_id}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 200**"
+          }
+        },
+        {
+          "name": "Partially update airplane",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Model updated\", () => pm.expect(pm.response.json().model).to.eql(\"Airbus A320neo\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/airplanes/{{airplane_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                "{{airplane_id}}",
+                ""
+              ]
+            },
+            "description": "Only the sent fields change. Reducing `capacity` below the active bookings of an upcoming flight, or deactivating an airplane with upcoming flights, returns 409 (see Error scenarios).\n\n**Expected: 200**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"Airbus A320neo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List flights of an airplane",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/airplanes/{{airplane_id}}/flights/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                "{{airplane_id}}",
+                "flights",
+                ""
+              ]
+            },
+            "description": "All flights assigned to the airplane (plain array; paginated with `?page=`).\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Create spare airplane (to delete)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"spare_airplane_id\", pm.response.json().id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/airplanes/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                ""
+              ]
+            },
+            "description": "Helper for the next request.\n\n**Expected: 201**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tail_number\": \"{{tail_spare}}\",\n  \"model\": \"ATR 72-600\",\n  \"capacity\": 70,\n  \"production_year\": 2015\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete airplane",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/airplanes/{{spare_airplane_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                "{{spare_airplane_id}}",
+                ""
+              ]
+            },
+            "description": "Deletes an airplane without flights. An airplane that has flights cannot be deleted (409; deactivate it with `status: false` instead).\n\n**Expected: 204**"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Flights",
+      "description": "Flight API: list (filterable), detail, reservations of a flight, create, partial update, delete.",
+      "item": [
+        {
+          "name": "Create flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"flight_id\", pm.response.json().id); }",
+                  "pm.test(\"Seat capacity copied from the airplane\", () => pm.expect(pm.response.json().seat_capacity).to.eql(180));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/flights/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ]
+            },
+            "description": "Schedules a flight. Datetimes must include a time zone (`Z` or `+03:00`) and are returned in UTC. Airport names are normalized (upper case, accents removed). Checks: departure in the future, arrival after departure, max 24 h, departure != destination, airplane active, and at least 1 hour between flights of the same airplane.\n\n**Expected: 201**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flight_number\": \"{{fn_main}}\",\n  \"departure\": \"Heathrow Airport\",\n  \"destination\": \"Istanbul Airport\",\n  \"departure_time\": \"{{dep_main}}\",\n  \"arrival_time\": \"{{arr_main}}\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List flights",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the flight created by this run\", () => {",
+                  "    const id = Number(pm.collectionVariables.get(\"flight_id\"));",
+                  "    pm.expect(pm.response.json().some((f) => f.id === id)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ]
+            },
+            "description": "All flights (plain array). Supports the filters in the Filtering folder.\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Get flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Airplane is embedded\", () => pm.expect(pm.response.json().airplane).to.have.property(\"tail_number\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{flight_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{flight_id}}",
+                ""
+              ]
+            },
+            "description": "The detail view embeds an airplane summary (the list shows only the airplane id).\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Partially update flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Arrival updated\", () => pm.expect(pm.response.json().arrival_time).to.eql(pm.collectionVariables.get(\"arr_main_patched\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/flights/{{flight_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{flight_id}}",
+                ""
+              ]
+            },
+            "description": "Changing times or the airplane re-runs the conflict and capacity checks. A departed flight can no longer be modified (409).\n\n**Expected: 200**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"arrival_time\": \"{{arr_main_patched}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List reservations of a flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{flight_id}}/reservations/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{flight_id}}",
+                "reservations",
+                ""
+              ]
+            },
+            "description": "All reservations (active and cancelled) of the flight. Optional `?status=true|false` (see Filtering).\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Create spare flight (to delete)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"spare_flight_id\", pm.response.json().id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/flights/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ]
+            },
+            "description": "Helper for the next request.\n\n**Expected: 201**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flight_number\": \"{{fn_spare}}\",\n  \"departure\": \"Istanbul Airport\",\n  \"destination\": \"Heathrow Airport\",\n  \"departure_time\": \"{{dep_spare}}\",\n  \"arrival_time\": \"{{arr_spare}}\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{spare_flight_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{spare_flight_id}}",
+                ""
+              ]
+            },
+            "description": "Deletes a flight without active reservations (cancelled ones are deleted with it). A flight with active reservations or one that has already departed cannot be deleted (409).\n\n**Expected: 204**"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Reservations",
+      "description": "Reservation API: list, detail, create, partial update / cancel. Reservations are never deleted (DELETE returns 405).",
+      "item": [
+        {
+          "name": "Create reservation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code < 300) { pm.collectionVariables.set(\"reservation_id\", pm.response.json().id); }",
+                  "pm.test(\"Reservation code: 6 alphanumeric characters\", () => pm.expect(pm.response.json().reservation_code).to.match(/^[A-Z0-9]{6}$/));",
+                  "pm.collectionVariables.set(\"reservation_code\", pm.response.json().reservation_code);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/reservations/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                ""
+              ]
+            },
+            "description": "Checks occupancy (active reservations vs. airplane capacity), generates a unique 6-character reservation code and sends a confirmation email after the transaction commits (printed to the runserver console by default).\n\n**Expected: 201**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flight\": \"{{flight_id}}\",\n  \"passenger_name\": \"Ayse Yilmaz\",\n  \"passenger_email\": \"ayse.yilmaz@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List reservations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reservations/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                ""
+              ]
+            },
+            "description": "All reservations as a plain array, as the task specifies.\n\n**Large data warning:** with the `seed_data` command's data set (~950,000 reservations) this response is ~240 MB and takes ~40 s. In that case skip this request, or add `?page=1` (see Pagination).\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Get reservation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reservations/{{reservation_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                "{{reservation_id}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 200**"
+          }
+        },
+        {
+          "name": "Update passenger details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Name updated\", () => pm.expect(pm.response.json().passenger_name).to.eql(\"Ayse Yilmaz Demir\"));",
+                  "pm.test(\"Reservation code cannot be changed\", () => pm.expect(pm.response.json().reservation_code).to.eql(pm.collectionVariables.get(\"reservation_code\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/reservations/{{reservation_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                "{{reservation_id}}",
+                ""
+              ]
+            },
+            "description": "Passenger name and email can be corrected. `flight` and `reservation_code` cannot be changed: the code sent here is ignored.\n\n**Expected: 200**, code unchanged",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"passenger_name\": \"Ayse Yilmaz Demir\",\n  \"reservation_code\": \"HACKED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel reservation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Status is false\", () => pm.expect(pm.response.json().status).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/reservations/{{reservation_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                "{{reservation_id}}",
+                ""
+              ]
+            },
+            "description": "Cancels the reservation and frees the seat. Cancelling is permanent (re-activation returns 409).\n\n**Expected: 200**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Filtering",
+      "description": "GET /flights/ filters: case-insensitive, partial match on airports (accents ignored), UTC calendar day for dates. Filters can be combined.",
+      "item": [
+        {
+          "name": "Filter by departure",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the flight created by this run\", () => {",
+                  "    const id = Number(pm.collectionVariables.get(\"flight_id\"));",
+                  "    pm.expect(pm.response.json().some((f) => f.id === id)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/?departure=heathrow",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "departure",
+                  "value": "heathrow"
+                }
+              ]
+            },
+            "description": "Partial, case-insensitive match.\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Filter by destination",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the flight created by this run\", () => {",
+                  "    const id = Number(pm.collectionVariables.get(\"flight_id\"));",
+                  "    pm.expect(pm.response.json().some((f) => f.id === id)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/?destination=Istanbul",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "destination",
+                  "value": "Istanbul"
+                }
+              ]
+            },
+            "description": "**Expected: 200**"
+          }
+        },
+        {
+          "name": "Filter by departure date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the flight created by this run\", () => {",
+                  "    const id = Number(pm.collectionVariables.get(\"flight_id\"));",
+                  "    pm.expect(pm.response.json().some((f) => f.id === id)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/?departure_date={{flight_date}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "departure_date",
+                  "value": "{{flight_date}}"
+                }
+              ]
+            },
+            "description": "Flights departing on that UTC day (YYYY-MM-DD).\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Filter by arrival date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the flight created by this run\", () => {",
+                  "    const id = Number(pm.collectionVariables.get(\"flight_id\"));",
+                  "    pm.expect(pm.response.json().some((f) => f.id === id)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/?arrival_date={{flight_date}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "arrival_date",
+                  "value": "{{flight_date}}"
+                }
+              ]
+            },
+            "description": "**Expected: 200**"
+          }
+        },
+        {
+          "name": "Combined filters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the flight created by this run\", () => {",
+                  "    const id = Number(pm.collectionVariables.get(\"flight_id\"));",
+                  "    pm.expect(pm.response.json().some((f) => f.id === id)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/?departure=heathrow&destination=istanbul&departure_date={{flight_date}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "departure",
+                  "value": "heathrow"
+                },
+                {
+                  "key": "destination",
+                  "value": "istanbul"
+                },
+                {
+                  "key": "departure_date",
+                  "value": "{{flight_date}}"
+                }
+              ]
+            },
+            "description": "**Expected: 200**"
+          }
+        },
+        {
+          "name": "Accent-insensitive filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the flight created by this run\", () => {",
+                  "    const id = Number(pm.collectionVariables.get(\"flight_id\"));",
+                  "    pm.expect(pm.response.json().some((f) => f.id === id)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/?destination=İstanbul",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "destination",
+                  "value": "İstanbul"
+                }
+              ]
+            },
+            "description": "`İstanbul` matches `ISTANBUL AIRPORT`.\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Active reservations of a flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"No active reservation\", () => pm.expect(pm.response.json()).to.have.lengthOf(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{flight_id}}/reservations/?status=true",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{flight_id}}",
+                "reservations",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "`status=true` (also `1`, case-insensitive): active only.\n\n**Expected: 200**, empty after the cancellation above"
+          }
+        },
+        {
+          "name": "Cancelled reservations of a flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));",
+                  "pm.test(\"Contains the cancelled reservation\", () => pm.expect(pm.response.json().some((r) => r.id === Number(pm.collectionVariables.get(\"reservation_id\")))).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{flight_id}}/reservations/?status=false",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{flight_id}}",
+                "reservations",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "false"
+                }
+              ]
+            },
+            "description": "`status=false`: cancelled only.\n\n**Expected: 200**"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Pagination",
+      "description": "Opt-in: without parameters every list endpoint returns the full list as a plain array (as the task specifies). `?page=` and/or `?page_size=` (default 20, max 100) return `{count, next, previous, results}`.",
+      "item": [
+        {
+          "name": "Full list (default)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a plain array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/airplanes/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                ""
+              ]
+            },
+            "description": "**Expected: 200**, plain array"
+          }
+        },
+        {
+          "name": "First page",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a page envelope\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.keys(\"count\", \"next\", \"previous\", \"results\");",
+                  "    pm.expect(body.results).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"At most 2 results\", () => pm.expect(pm.response.json().results.length).to.be.at.most(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/?page=1&page_size=2",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": "**Expected: 200**, page envelope"
+          }
+        },
+        {
+          "name": "Last page",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a page envelope\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.keys(\"count\", \"next\", \"previous\", \"results\");",
+                  "    pm.expect(body.results).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"No next page\", () => pm.expect(pm.response.json().next).to.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reservations/?page=last&page_size=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "last"
+                },
+                {
+                  "key": "page_size",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "`page=last` jumps to the last page.\n\n**Expected: 200**"
+          }
+        },
+        {
+          "name": "Paginated nested list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Response is a page envelope\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.keys(\"count\", \"next\", \"previous\", \"results\");",
+                  "    pm.expect(body.results).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{flight_id}}/reservations/?page=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{flight_id}}",
+                "reservations",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "**Expected: 200**, page envelope"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Error scenarios",
+      "description": "HTTP status codes used by the API:\n\n| Code | Meaning |\n|---|---|\n| 400 | Invalid input: missing/invalid fields, ranges, formats, invalid filter or page values |\n| 404 | Resource (or page) not found |\n| 405 | Method not supported (PUT; DELETE on reservations) |\n| 409 | Valid request that conflicts with the current state: schedule conflict, fully booked flight, duplicate passenger/tail/flight number, departed flight, protected delete, permanent cancellation |\n\nThe task asks for a *descriptive* 4xx error for schedule conflicts and full flights; the API answers them with 409 Conflict and a message, because the input itself is valid but conflicts with the current schedule/occupancy (RFC 9110). Every error body is either field-level (`{\"field\": [\"message\"]}`) or `{\"detail\": \"message\"}`.",
+      "item": [
+        {
+          "name": "400 Bad Request",
+          "description": "Invalid input.",
+          "item": [
+            {
+              "name": "400 - Missing required fields",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: tail_number, capacity, production_year\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"tail_number\", \"capacity\", \"production_year\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    ""
+                  ]
+                },
+                "description": "Field-level errors for every missing field.\n\n**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"model\": \"Boeing 737\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Numbers out of range",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: capacity, production_year\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"capacity\", \"production_year\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    ""
+                  ]
+                },
+                "description": "`capacity` must be 1-1000, `production_year` 1950 to the current year.\n\n**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tail_number\": \"TC-RNG\",\n  \"model\": \"Boeing 737\",\n  \"capacity\": 0,\n  \"production_year\": 1900\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Invalid tail number format",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: tail_number\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"tail_number\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    ""
+                  ]
+                },
+                "description": "Expected format like `TC-NRT`.\n\n**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tail_number\": \"not a tail!\",\n  \"model\": \"Boeing 737\",\n  \"capacity\": 150,\n  \"production_year\": 2015\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Arrival before departure",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_conflict}}\",\n  \"departure\": \"Heathrow Airport\",\n  \"destination\": \"Istanbul Airport\",\n  \"departure_time\": \"{{arr_main}}\",\n  \"arrival_time\": \"{{dep_main}}\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Departure equals destination",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "Compared after normalization (`istanbul airport` == `Istanbul Airport`).\n\n**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_conflict}}\",\n  \"departure\": \"istanbul airport\",\n  \"destination\": \"Istanbul Airport\",\n  \"departure_time\": \"{{dep_spare}}\",\n  \"arrival_time\": \"{{arr_spare}}\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Datetime without time zone",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: departure_time\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"departure_time\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "Naive datetimes are rejected: send `Z` or an offset such as `+03:00`.\n\n**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_conflict}}\",\n  \"departure\": \"Heathrow Airport\",\n  \"destination\": \"Istanbul Airport\",\n  \"departure_time\": \"2030-01-01T10:00:00\",\n  \"arrival_time\": \"2030-01-01T12:00:00Z\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Departure in the past",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: departure_time\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"departure_time\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_conflict}}\",\n  \"departure\": \"Heathrow Airport\",\n  \"destination\": \"Istanbul Airport\",\n  \"departure_time\": \"2020-01-01T10:00:00Z\",\n  \"arrival_time\": \"2020-01-01T12:00:00Z\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Invalid email",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: passenger_email\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"passenger_email\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/reservations/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight\": \"{{flight_id}}\",\n  \"passenger_name\": \"Test Passenger\",\n  \"passenger_email\": \"not-an-email\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Unknown flight",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: flight\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"flight\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/reservations/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 400**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight\": 999999999,\n  \"passenger_name\": \"Test Passenger\",\n  \"passenger_email\": \"test@example.com\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "400 - Invalid filter date",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: departure_date\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"departure_date\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/flights/?departure_date=2026-02-30",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ],
+                  "query": [
+                    {
+                      "key": "departure_date",
+                      "value": "2026-02-30"
+                    }
+                  ]
+                },
+                "description": "**Expected: 400**"
+              }
+            },
+            {
+              "name": "400 - Invalid status filter",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: status\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"status\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/flights/{{flight_id}}/reservations/?status=abc",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    "{{flight_id}}",
+                    "reservations",
+                    ""
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "abc"
+                    }
+                  ]
+                },
+                "description": "Accepted: `true`/`false` (any case) and `1`/`0`.\n\n**Expected: 400**"
+              }
+            },
+            {
+              "name": "400 - Invalid page number",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                      "pm.test(\"Field-level errors for: page\", () => {",
+                      "    const body = pm.response.json();",
+                      "    [\"page\"].forEach((f) => pm.expect(body).to.have.property(f));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/flights/?page=abc",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "abc"
+                    }
+                  ]
+                },
+                "description": "**Expected: 400**"
+              }
+            }
+          ]
+        },
+        {
+          "name": "404 / 405",
+          "description": "Not found and unsupported methods.",
+          "item": [
+            {
+              "name": "404 - Airplane not found",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/999999999/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    "999999999",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 404**"
+              }
+            },
+            {
+              "name": "404 - Page out of range",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/?page=99999",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    ""
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "99999"
+                    }
+                  ]
+                },
+                "description": "**Expected: 404**"
+              }
+            },
+            {
+              "name": "405 - PUT is not supported",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 405\", () => pm.response.to.have.status(405));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/{{airplane_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    "{{airplane_id}}",
+                    ""
+                  ]
+                },
+                "description": "Partial updates use PATCH.\n\n**Expected: 405**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tail_number\": \"{{tail_main}}\",\n  \"model\": \"Airbus A320\",\n  \"capacity\": 180,\n  \"production_year\": 2018\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "405 - Reservations cannot be deleted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 405\", () => pm.response.to.have.status(405));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/reservations/{{reservation_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    "{{reservation_id}}",
+                    ""
+                  ]
+                },
+                "description": "Cancel with `PATCH {\"status\": false}` instead.\n\n**Expected: 405**"
+              }
+            }
+          ]
+        },
+        {
+          "name": "409 Conflict",
+          "description": "Business rules. Runs in order: some requests prepare data for the next ones.",
+          "item": [
+            {
+              "name": "409 - Duplicate tail number",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tail_number\": \"{{tail_main}}\",\n  \"model\": \"Airbus A320\",\n  \"capacity\": 180,\n  \"production_year\": 2018\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Duplicate flight number",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_main}}\",\n  \"departure\": \"Heathrow Airport\",\n  \"destination\": \"Istanbul Airport\",\n  \"departure_time\": \"{{dep_spare}}\",\n  \"arrival_time\": \"{{arr_spare}}\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Schedule conflict (< 1 hour gap)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "The airplane lands at 11:30 UTC; a new flight at 12:00 leaves only 30 minutes. The message names the conflicting flight and its times.\n\n**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_conflict}}\",\n  \"departure\": \"Istanbul Airport\",\n  \"destination\": \"Heathrow Airport\",\n  \"departure_time\": \"{{dep_conflict}}\",\n  \"arrival_time\": \"{{arr_conflict}}\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "201 - Exactly 1 hour gap is allowed",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code < 300) { pm.collectionVariables.set(\"gap_flight_id\", pm.response.json().id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "Departure 12:30 UTC, exactly one hour after the previous landing.\n\n**Expected: 201**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_gap}}\",\n  \"departure\": \"Istanbul Airport\",\n  \"destination\": \"Heathrow Airport\",\n  \"departure_time\": \"{{dep_gap}}\",\n  \"arrival_time\": \"{{arr_gap}}\",\n  \"airplane\": \"{{airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Setup - Small airplane (2 seats)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code < 300) { pm.collectionVariables.set(\"small_airplane_id\", pm.response.json().id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 201**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tail_number\": \"{{tail_small}}\",\n  \"model\": \"Cessna Citation\",\n  \"capacity\": 2,\n  \"production_year\": 2019\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Setup - Flight on the small airplane",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code < 300) { pm.collectionVariables.set(\"small_flight_id\", pm.response.json().id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/flights/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 201**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight_number\": \"{{fn_small}}\",\n  \"departure\": \"Ankara Esenboga Airport\",\n  \"destination\": \"Izmir Adnan Menderes Airport\",\n  \"departure_time\": \"{{dep_main}}\",\n  \"arrival_time\": \"{{arr_main}}\",\n  \"airplane\": \"{{small_airplane_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Setup - Seat 1 of 2",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code < 300) { pm.collectionVariables.set(\"small_res_1\", pm.response.json().id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/reservations/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 201**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight\": \"{{small_flight_id}}\",\n  \"passenger_name\": \"Mehmet Kaya\",\n  \"passenger_email\": \"mehmet@example.com\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Setup - Seat 2 of 2",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code < 300) { pm.collectionVariables.set(\"small_res_2\", pm.response.json().id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/reservations/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    ""
+                  ]
+                },
+                "description": "**Expected: 201**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight\": \"{{small_flight_id}}\",\n  \"passenger_name\": \"Zeynep Kaya\",\n  \"passenger_email\": \"zeynep@example.com\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Flight fully booked",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/reservations/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    ""
+                  ]
+                },
+                "description": "Occupancy check on active reservations: 2/2 seats taken.\n\n**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight\": \"{{small_flight_id}}\",\n  \"passenger_name\": \"Can Demir\",\n  \"passenger_email\": \"can@example.com\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Passenger already booked on the flight",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/reservations/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    ""
+                  ]
+                },
+                "description": "Same name + email (case-insensitive) can hold one active reservation per flight.\n\n**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"flight\": \"{{small_flight_id}}\",\n  \"passenger_name\": \"mehmet kaya\",\n  \"passenger_email\": \"MEHMET@example.com\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Re-activate a cancelled reservation",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/reservations/{{reservation_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "reservations",
+                    "{{reservation_id}}",
+                    ""
+                  ]
+                },
+                "description": "Cancellation is permanent; create a new reservation instead.\n\n**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Capacity below active bookings",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/{{small_airplane_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    "{{small_airplane_id}}",
+                    ""
+                  ]
+                },
+                "description": "An upcoming flight already has 2 active reservations.\n\n**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"capacity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Deactivate airplane with upcoming flights",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/{{airplane_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    "{{airplane_id}}",
+                    ""
+                  ]
+                },
+                "description": "Reassign its flights first.\n\n**Expected: 409**",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": false\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "409 - Delete airplane that has flights",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/airplanes/{{airplane_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "airplanes",
+                    "{{airplane_id}}",
+                    ""
+                  ]
+                },
+                "description": "Deactivate it instead.\n\n**Expected: 409**"
+              }
+            },
+            {
+              "name": "409 - Delete flight with active reservations",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                      "pm.test(\"Has a \\\"detail\\\" message\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/flights/{{small_flight_id}}/",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "flights",
+                    "{{small_flight_id}}",
+                    ""
+                  ]
+                },
+                "description": "Cancel its reservations first.\n\n**Expected: 409**"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Cleanup",
+      "description": "Removes everything this run created, so the collection can be re-run without leaving data behind.",
+      "item": [
+        {
+          "name": "Cancel seat 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/reservations/{{small_res_1}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                "{{small_res_1}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 200**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel seat 2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/reservations/{{small_res_2}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reservations",
+                "{{small_res_2}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 200**",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete small flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{small_flight_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{small_flight_id}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 204**"
+          }
+        },
+        {
+          "name": "Delete 1-hour-gap flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{gap_flight_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{gap_flight_id}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 204**"
+          }
+        },
+        {
+          "name": "Delete main flight",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/flights/{{flight_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "flights",
+                "{{flight_id}}",
+                ""
+              ]
+            },
+            "description": "Its only reservation is cancelled, so it is deleted with the flight.\n\n**Expected: 204**"
+          }
+        },
+        {
+          "name": "Delete small airplane",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/airplanes/{{small_airplane_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                "{{small_airplane_id}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 204**"
+          }
+        },
+        {
+          "name": "Delete main airplane",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/airplanes/{{airplane_id}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "airplanes",
+                "{{airplane_id}}",
+                ""
+              ]
+            },
+            "description": "**Expected: 204**"
+          }
+        }
+      ]
+    }
+  ]
+}
